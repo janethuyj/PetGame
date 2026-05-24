@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cozy Island Simulator</title>
+    <style>
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #2c3e50; /* A cozy dark blue background */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            flex-direction: column;
+            color: white;
+        }
+        #gameCanvas {
+            background-color: #a4e154; /* Default grass color behind the grid */
+            border: 4px solid #fff;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            /* Crisp rendering for pixel art (optional, but good for custom PNGs) */
+            image-rendering: pixelated; 
+        }
+        .instructions {
+            margin-top: 20px;
+            text-align: center;
+            background: rgba(0, 0, 0, 0.4);
+            padding: 15px 25px;
+            border-radius: 12px;
+        }
+        .instructions p {
+            margin: 5px 0;
+        }
+        #inventoryCount {
+            font-weight: bold;
+            color: #f1c40f;
+            font-size: 1.2em;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Cozy Island Simulator</h1>
+    
+    <!-- The main drawing area for our game -->
+    <canvas id="gameCanvas" width="640" height="640"></canvas>
+    
+    <div class="instructions">
+        <p>Use <strong>W, A, S, D</strong> or <strong>Arrow Keys</strong> to move.</p>
+        <p>Collect the scattered items! Inventory: <span id="inventoryCount">0</span></p>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. CONFIGURATION & ASSET SETUP
+        // ==========================================
+        
+        // This is where we define how big things are.
+        const TILE_SIZE = 32;   // Each square in our grid is 32x32 pixels
+        const GRID_WIDTH = 20;  // 20 tiles wide (20 * 32 = 640px)
+        const GRID_HEIGHT = 20; // 20 tiles high (20 * 32 = 640px)
+
+        // Configuration for our images. 
+        // When your child finishes a drawing, put it in an 'assets' folder
+        // and match the 'src' path below.
+        const ASSET_CONFIG = {
+            player: { src: './assets/player.png', fallbackColor: '#3498db', type: 'circle' }, // Blue circle
+            grass:  { src: './assets/grass.png',  fallbackColor: '#2ecc71', type: 'rect'   }, // Green square
+            water:  { src: './assets/water.png',  fallbackColor: '#2980b9', type: 'rect'   }, // Blue square
+            apple:  { src: './assets/apple.png',  fallbackColor: '#e74c3c', type: 'circle' }, // Red circle
+            wood:   { src: './assets/wood.png',   fallbackColor: '#8e44ad', type: 'circle' }, // Purple circle
+            flower: { src: './assets/flower.png', fallbackColor: '#f1c40f', type: 'circle' }  // Yellow circle
+        };
+
+        // This object will hold our loaded images and data
+        const assets = {};
+
+        // ==========================================
+        // 2. ASSET LOADING LOGIC
+        // ==========================================
+        
+        // This function attempts to load all images before starting the game.
+        // It gracefully handles failures (like if the PNG file isn't created yet)
+        // by defaulting to the fallback colors and shapes.
+        function loadAssets(onAllLoaded) {
+            let assetsToLoad = Object.keys(ASSET_CONFIG).length;
+            let loadedCount = 0;
+
+            for (const key in ASSET_CONFIG) {
+                const config = ASSET_CONFIG[key];
+                
+                // Initialize the asset entry
+                assets[key] = {
+                    img: new Image(),
+                    loaded: false,
+                    fallbackColor: config.fallbackColor,
+                    type: config.type
+                };
+
+                // What to do when the image loads successfully
+                assets[key].img.onload = () => {
+                    assets[key].loaded = true;
+                    checkDone();
+                };
+
+                // What to do if the image fails to load (e.g., 404 Not Found)
+                assets[key].img.onerror = () => {
+                    console.warn(`Asset missing: ${config.src}. Falling back to ${config.fallbackColor} ${config.type}.`);
+                    assets[key].loaded = false; // Stay false to trigger fallback graphics
+                    checkDone();
+                };
+
+                // Trigger the actual image load
+                assets[key].img.src = config.src;
+            }
+
+            // Check if we've attempted to load every single asset
+            function checkDone() {
+                loadedCount++;
+                if (loadedCount === assetsToLoad) {
+                    onAllLoaded(); // All done! Start the game.
+                }
+            }
+        }
+
+        // ==========================================
+        // 3. GAME STATE & DATA
+        // ==========================================
+        
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const inventoryDisplay = document.getElementById('inventoryCount');
+
+        let inventory = 0;
+
+        // Player's starting position (in grid coordinates, not raw pixels)
+        const player = {
+            gridX: 10,
+            gridY: 10
+        };
+
+        // A simple map grid. 
+        // 0 = grass (walkable), 1 = water (blocks movement)
+        // You can change these numbers to draw a custom island!
+        const mapData = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1],
+            [1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1],
+            [1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1],
+            [1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1],
+            [1,1,1,1,1,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+
+        // Items scattered on the ground that the player can pick up
+        let items = [
+            { gridX: 5, gridY: 5, type: 'apple' },
+            { gridX: 15, gridY: 8, type: 'wood' },
+            { gridX: 8, gridY: 14, type: 'flower' },
+            { gridX: 12, gridY: 3, type: 'apple' }
+        ];
+
+        // ==========================================
+        // 4. INPUT HANDLING & GAME LOGIC
+        // ==========================================
+        
+        // Listen for keyboard presses
+        window.addEventListener('keydown', (e) => {
+            // Figure out where the player *wants* to go
+            let nextX = player.gridX;
+            let nextY = player.gridY;
+
+            if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+                nextY--;
+            } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+                nextY++;
+            } else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
+                nextX--;
+            } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
+                nextX++;
+            }
+
+            // 1. Boundary Check: Don't walk off the edge of the map
+            if (nextX >= 0 && nextX < GRID_WIDTH && nextY >= 0 && nextY < GRID_HEIGHT) {
+                
+                // 2. Collision Check: Ensure the target tile isn't water (1)
+                if (mapData[nextY][nextX] !== 1) {
+                    // It's safe to move! Update player position.
+                    player.gridX = nextX;
+                    player.gridY = nextY;
+                    
+                    // See if we stepped on anything interesting
+                    checkItemPickup();
+                }
+            }
+        });
+
+        function checkItemPickup() {
+            // We loop backwards. Why? Because if we remove an item from a list
+            // while going forwards, it messes up the order for the remaining items.
+            for (let i = items.length - 1; i >= 0; i--) {
+                const item = items[i];
+                
+                // Did the player step on this item?
+                if (item.gridX === player.gridX && item.gridY === player.gridY) {
+                    items.splice(i, 1);     // Remove item from the map array
+                    inventory++;            // Increase our score/inventory
+                    inventoryDisplay.innerText = inventory; // Update the HTML text
+                }
+            }
+        }
+
+        // ==========================================
+        // 5. RENDERING LOGIC (DRAWING TO SCREEN)
+        // ==========================================
+        
+        // Helper function to draw either an image or a shape
+        function drawAsset(assetKey, xPixel, yPixel) {
+            const asset = assets[assetKey];
+            if (!asset) return; // Failsafe
+
+            if (asset.loaded) {
+                // Yay! We have an image. Draw it.
+                ctx.drawImage(asset.img, xPixel, yPixel, TILE_SIZE, TILE_SIZE);
+            } else {
+                // Uh oh, no image. Draw the colorful fallback shape.
+                ctx.fillStyle = asset.fallbackColor;
+                
+                if (asset.type === 'rect') {
+                    // Draw a square that fills the tile
+                    ctx.fillRect(xPixel, yPixel, TILE_SIZE, TILE_SIZE);
+                } else if (asset.type === 'circle') {
+                    // Draw a circle in the middle of the tile
+                    ctx.beginPath();
+                    ctx.arc(
+                        xPixel + TILE_SIZE / 2, // X center
+                        yPixel + TILE_SIZE / 2, // Y center
+                        TILE_SIZE / 2.5,        // Radius (slightly smaller than tile)
+                        0, 
+                        Math.PI * 2
+                    );
+                    ctx.fill();
+                    ctx.closePath();
+                }
+            }
+        }
+
+        function drawGame() {
+            // 1. Wipe the screen clean before drawing the new frame
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 2. Draw the Map (Grass and Water)
+            for (let y = 0; y < GRID_HEIGHT; y++) {
+                for (let x = 0; x < GRID_WIDTH; x++) {
+                    const tileType = mapData[y][x];
+                    
+                    // Convert grid coordinates (0, 1, 2) to pixel coordinates (0, 32, 64)
+                    const pixelX = x * TILE_SIZE;
+                    const pixelY = y * TILE_SIZE;
+
+                    if (tileType === 0) {
+                        drawAsset('grass', pixelX, pixelY);
+                    } else if (tileType === 1) {
+                        drawAsset('water', pixelX, pixelY);
+                    }
+                }
+            }
+
+            // 3. Draw the Items (Apples, wood, etc.)
+            for (const item of items) {
+                drawAsset(item.type, item.gridX * TILE_SIZE, item.gridY * TILE_SIZE);
+            }
+
+            // 4. Draw the Player
+            drawAsset('player', player.gridX * TILE_SIZE, player.gridY * TILE_SIZE);
+
+            // Tell the browser to run this function again right before the next screen repaint
+            requestAnimationFrame(drawGame);
+        }
+
+        // ==========================================
+        // 6. START THE GAME
+        // ==========================================
+        
+        // This kicks everything off!
+        console.log("Preparing game...");
+        loadAssets(() => {
+            console.log("Assets checked. Starting game loop!");
+            drawGame(); // Start drawing the frames
+        });
+
+    </script>
+</body>
+</html>
