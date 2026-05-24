@@ -67,10 +67,11 @@
         // When your child finishes a drawing, put it in an 'assets' folder
         // and match the 'src' path below.
         const ASSET_CONFIG = {
-            player: { src: './assets/player.png', fallbackColor: '#3498db', type: 'circle' }, // Blue circle
+            player: { src: './assets/YukiPlayer.png', fallbackColor: '#3498db', type: 'circle' }, // Blue circle
+            player_happy: { src: './assets/YukiPlayerHappy.png', fallbackColor: '#f39c12', type: 'circle' }, // Orange circle
             grass:  { src: './assets/grass.png',  fallbackColor: '#2ecc71', type: 'rect'   }, // Green square
             water:  { src: './assets/water.png',  fallbackColor: '#2980b9', type: 'rect'   }, // Blue square
-            apple:  { src: './assets/apple.png',  fallbackColor: '#e74c3c', type: 'circle' }, // Red circle
+            apple:  { src: './assets/Cattreat.png',  fallbackColor: '#e74c3c', type: 'circle' }, // Red circle
             wood:   { src: './assets/wood.png',   fallbackColor: '#8e44ad', type: 'circle' }, // Purple circle
             flower: { src: './assets/flower.png', fallbackColor: '#f1c40f', type: 'circle' }  // Yellow circle
         };
@@ -139,7 +140,8 @@
         // Player's starting position (in grid coordinates, not raw pixels)
         const player = {
             gridX: 10,
-            gridY: 10
+            gridY: 10,
+            isHappy: false
         };
 
         // A simple map grid. 
@@ -205,6 +207,9 @@
                     player.gridX = nextX;
                     player.gridY = nextY;
                     
+                    // Revert to normal image when moving
+                    player.isHappy = false;
+                    
                     // See if we stepped on anything interesting
                     checkItemPickup();
                 }
@@ -219,6 +224,9 @@
                 
                 // Did the player step on this item?
                 if (item.gridX === player.gridX && item.gridY === player.gridY) {
+                    if (item.type === 'apple') {
+                        player.isHappy = true;
+                    }
                     items.splice(i, 1);     // Remove item from the map array
                     inventory++;            // Increase our score/inventory
                     inventoryDisplay.innerText = inventory; // Update the HTML text
@@ -231,27 +239,34 @@
         // ==========================================
         
         // Helper function to draw either an image or a shape
-        function drawAsset(assetKey, xPixel, yPixel) {
+        function drawAsset(assetKey, xPixel, yPixel, sizeMultiplier = 1) {
             const asset = assets[assetKey];
             if (!asset) return; // Failsafe
 
+            const width = TILE_SIZE * sizeMultiplier;
+            const height = TILE_SIZE * sizeMultiplier;
+            
+            // To keep larger things centered on the tile, shift them left and up
+            const offsetX = xPixel - (width - TILE_SIZE) / 2;
+            const offsetY = yPixel - (height - TILE_SIZE) / 2;
+
             if (asset.loaded) {
                 // Yay! We have an image. Draw it.
-                ctx.drawImage(asset.img, xPixel, yPixel, TILE_SIZE, TILE_SIZE);
+                ctx.drawImage(asset.img, offsetX, offsetY, width, height);
             } else {
                 // Uh oh, no image. Draw the colorful fallback shape.
                 ctx.fillStyle = asset.fallbackColor;
                 
                 if (asset.type === 'rect') {
                     // Draw a square that fills the tile
-                    ctx.fillRect(xPixel, yPixel, TILE_SIZE, TILE_SIZE);
+                    ctx.fillRect(offsetX, offsetY, width, height);
                 } else if (asset.type === 'circle') {
                     // Draw a circle in the middle of the tile
                     ctx.beginPath();
                     ctx.arc(
-                        xPixel + TILE_SIZE / 2, // X center
-                        yPixel + TILE_SIZE / 2, // Y center
-                        TILE_SIZE / 2.5,        // Radius (slightly smaller than tile)
+                        offsetX + width / 2, // X center
+                        offsetY + height / 2, // Y center
+                        width / 2.5,        // Radius (slightly smaller than tile)
                         0, 
                         Math.PI * 2
                     );
@@ -288,7 +303,8 @@
             }
 
             // 4. Draw the Player
-            drawAsset('player', player.gridX * TILE_SIZE, player.gridY * TILE_SIZE);
+            const playerAsset = player.isHappy ? 'player_happy' : 'player';
+            drawAsset(playerAsset, player.gridX * TILE_SIZE, player.gridY * TILE_SIZE, 2); // Pass 2 for double size
 
             // Tell the browser to run this function again right before the next screen repaint
             requestAnimationFrame(drawGame);
