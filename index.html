@@ -15,6 +15,7 @@
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             flex-direction: column;
             color: white;
+            overflow: hidden; /* Prevent body scroll on mobile */
         }
         #gameCanvas {
             background-color: #a4e154; /* Default grass color behind the grid */
@@ -23,13 +24,19 @@
             box-shadow: 0 4px 15px rgba(0,0,0,0.5);
             /* Crisp rendering for pixel art (optional, but good for custom PNGs) */
             image-rendering: pixelated; 
+            max-width: 95vw; /* Make it fit on mobile screens */
+            max-height: 55vh;
+            object-fit: contain;
+            touch-action: none; /* Prevent page scrolling when touching the canvas */
         }
         .instructions {
-            margin-top: 20px;
+            margin-top: 10px;
             text-align: center;
             background: rgba(0, 0, 0, 0.4);
-            padding: 15px 25px;
+            padding: 10px 20px;
             border-radius: 12px;
+            max-width: 90vw;
+            font-size: 0.9em;
         }
         .instructions p {
             margin: 5px 0;
@@ -38,6 +45,59 @@
             font-weight: bold;
             color: #f1c40f;
             font-size: 1.2em;
+        }
+        
+        /* Toolbar UI Styles */
+        .toolbar {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px;
+            padding: 10px;
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 12px;
+            max-width: 95vw;
+            overflow-x: auto;
+            /* Hide scrollbar for cleaner look */
+            scrollbar-width: none;
+        }
+        .toolbar::-webkit-scrollbar {
+            display: none;
+        }
+        .tool {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 8px;
+            border-radius: 8px;
+            cursor: pointer;
+            border: 3px solid transparent;
+            min-width: 60px;
+            transition: transform 0.1s;
+            user-select: none;
+        }
+        .tool:active {
+            transform: scale(0.95);
+        }
+        .tool.selected {
+            border-color: #f1c40f;
+            background: rgba(255, 255, 255, 0.2);
+        }
+        .tool-icon {
+            width: 32px;
+            height: 32px;
+            margin-bottom: 5px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: black;
+            font-weight: bold;
+            overflow: hidden;
+        }
+        .tool span {
+            font-size: 0.75em;
+            font-weight: bold;
+            white-space: nowrap;
         }
     </style>
 </head>
@@ -49,8 +109,36 @@
     <canvas id="gameCanvas" width="640" height="640"></canvas>
     
     <div class="instructions">
-        <p>Use <strong>W, A, S, D</strong> or <strong>Arrow Keys</strong> to move.</p>
-        <p>Collect the scattered items! Inventory: <span id="inventoryCount">0</span></p>
+        <p>Use <strong>W, A, S, D</strong>, <strong>Arrow Keys</strong>, or <strong>Tap/Click</strong> on the canvas.</p>
+        <p>Collect items! Inventory: <span id="inventoryCount">0</span></p>
+    </div>
+
+    <!-- UI Toolbar for selecting modes and skins -->
+    <div class="toolbar">
+        <div class="tool selected" id="tool-move" onclick="selectTool('move', null)">
+            <div class="tool-icon" style="background: #ccc; border-radius: 50%;">M</div>
+            <span>Move</span>
+        </div>
+        <div class="tool" id="tool-skin-player" onclick="setPlayerSkin('player')">
+            <div class="tool-icon" id="icon-player" style="background: #3498db; border-radius: 50%;"></div>
+            <span>Yuki</span>
+        </div>
+        <div class="tool" id="tool-skin-player_happy" onclick="setPlayerSkin('player_happy')">
+            <div class="tool-icon" id="icon-player_happy" style="background: #f39c12; border-radius: 50%;"></div>
+            <span>Happy Yuki</span>
+        </div>
+        <div class="tool" id="tool-place-apple" onclick="selectTool('place', 'apple')">
+            <div class="tool-icon" id="icon-apple" style="background: #e74c3c; border-radius: 50%;"></div>
+            <span>Food</span>
+        </div>
+        <div class="tool" id="tool-place-wood" onclick="selectTool('place', 'wood')">
+            <div class="tool-icon" id="icon-wood" style="background: #8e44ad; border-radius: 50%;"></div>
+            <span>Toy (Wood)</span>
+        </div>
+        <div class="tool" id="tool-place-flower" onclick="selectTool('place', 'flower')">
+            <div class="tool-icon" id="icon-flower" style="background: #f1c40f; border-radius: 50%;"></div>
+            <span>Toy (Flower)</span>
+        </div>
     </div>
 
     <script>
@@ -58,34 +146,26 @@
         // 1. CONFIGURATION & ASSET SETUP
         // ==========================================
         
-        // This is where we define how big things are.
         const TILE_SIZE = 32;   // Each square in our grid is 32x32 pixels
         const GRID_WIDTH = 20;  // 20 tiles wide (20 * 32 = 640px)
         const GRID_HEIGHT = 20; // 20 tiles high (20 * 32 = 640px)
 
-        // Configuration for our images. 
-        // When your child finishes a drawing, put it in an 'assets' folder
-        // and match the 'src' path below.
         const ASSET_CONFIG = {
-            player: { src: './assets/YukiPlayer.png', fallbackColor: '#3498db', type: 'circle' }, // Blue circle
-            player_happy: { src: './assets/YukiPlayerHappy.png', fallbackColor: '#f39c12', type: 'circle' }, // Orange circle
-            grass:  { src: './assets/grass.png',  fallbackColor: '#2ecc71', type: 'rect'   }, // Green square
-            water:  { src: './assets/water.png',  fallbackColor: '#2980b9', type: 'rect'   }, // Blue square
-            apple:  { src: './assets/Cattreat.png',  fallbackColor: '#e74c3c', type: 'circle' }, // Red circle
-            wood:   { src: './assets/wood.png',   fallbackColor: '#8e44ad', type: 'circle' }, // Purple circle
-            flower: { src: './assets/flower.png', fallbackColor: '#f1c40f', type: 'circle' }  // Yellow circle
+            player: { src: './assets/YukiPlayer.png', fallbackColor: '#3498db', type: 'circle' },
+            player_happy: { src: './assets/YukiPlayerHappy.png', fallbackColor: '#f39c12', type: 'circle' },
+            grass:  { src: './assets/grass.png',  fallbackColor: '#2ecc71', type: 'rect'   },
+            water:  { src: './assets/water.png',  fallbackColor: '#2980b9', type: 'rect'   },
+            apple:  { src: './assets/Cattreat.png',  fallbackColor: '#e74c3c', type: 'circle' },
+            wood:   { src: './assets/wood.png',   fallbackColor: '#8e44ad', type: 'circle' },
+            flower: { src: './assets/flower.png', fallbackColor: '#f1c40f', type: 'circle' }
         };
 
-        // This object will hold our loaded images and data
         const assets = {};
 
         // ==========================================
         // 2. ASSET LOADING LOGIC
         // ==========================================
         
-        // This function attempts to load all images before starting the game.
-        // It gracefully handles failures (like if the PNG file isn't created yet)
-        // by defaulting to the fallback colors and shapes.
         function loadAssets(onAllLoaded) {
             let assetsToLoad = Object.keys(ASSET_CONFIG).length;
             let loadedCount = 0;
@@ -93,7 +173,6 @@
             for (const key in ASSET_CONFIG) {
                 const config = ASSET_CONFIG[key];
                 
-                // Initialize the asset entry
                 assets[key] = {
                     img: new Image(),
                     loaded: false,
@@ -101,28 +180,25 @@
                     type: config.type
                 };
 
-                // What to do when the image loads successfully
                 assets[key].img.onload = () => {
                     assets[key].loaded = true;
                     checkDone();
                 };
 
-                // What to do if the image fails to load (e.g., 404 Not Found)
                 assets[key].img.onerror = () => {
                     console.warn(`Asset missing: ${config.src}. Falling back to ${config.fallbackColor} ${config.type}.`);
-                    assets[key].loaded = false; // Stay false to trigger fallback graphics
+                    assets[key].loaded = false;
                     checkDone();
                 };
 
-                // Trigger the actual image load
                 assets[key].img.src = config.src;
             }
 
-            // Check if we've attempted to load every single asset
             function checkDone() {
                 loadedCount++;
                 if (loadedCount === assetsToLoad) {
-                    onAllLoaded(); // All done! Start the game.
+                    updateToolbarIcons(); // Populate the HTML UI with our loaded images!
+                    onAllLoaded();
                 }
             }
         }
@@ -136,17 +212,16 @@
         const inventoryDisplay = document.getElementById('inventoryCount');
 
         let inventory = 0;
+        let currentMode = 'move';
+        let itemToPlace = null;
+        let currentPlayerSkin = 'player'; // Default character image
 
-        // Player's starting position (in grid coordinates, not raw pixels)
         const player = {
             gridX: 10,
             gridY: 10,
             isHappy: false
         };
 
-        // A simple map grid. 
-        // 0 = grass (walkable), 1 = water (blocks movement)
-        // You can change these numbers to draw a custom island!
         const mapData = [
             [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
             [1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1],
@@ -170,7 +245,6 @@
             [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
         ];
 
-        // Items scattered on the ground that the player can pick up
         let items = [
             { gridX: 5, gridY: 5, type: 'apple' },
             { gridX: 15, gridY: 8, type: 'wood' },
@@ -179,12 +253,132 @@
         ];
 
         // ==========================================
-        // 4. INPUT HANDLING & GAME LOGIC
+        // 4. UI AND INPUT HANDLING LOGIC
         // ==========================================
         
-        // Listen for keyboard presses
+        // Updates the HTML toolbar to show custom images if they exist
+        function updateToolbarIcons() {
+            for (const key in ASSET_CONFIG) {
+                const iconDiv = document.getElementById('icon-' + key);
+                if (iconDiv && assets[key] && assets[key].loaded) {
+                    iconDiv.style.background = 'transparent';
+                    const img = document.createElement('img');
+                    img.src = ASSET_CONFIG[key].src;
+                    img.style.width = '100%';
+                    img.style.height = '100%';
+                    img.style.objectFit = 'contain';
+                    img.style.imageRendering = 'pixelated';
+                    iconDiv.innerHTML = ''; // Clear fallback shapes
+                    iconDiv.appendChild(img);
+                }
+            }
+        }
+
+        // Called when you click on an Action Tool (Move, Food, Toys)
+        function selectTool(mode, item) {
+            currentMode = mode;
+            itemToPlace = item;
+            
+            // Remove 'selected' class from all action tools (ignore skins here)
+            document.querySelectorAll('.tool').forEach(el => {
+                if (!el.id.startsWith('tool-skin-')) {
+                    el.classList.remove('selected');
+                }
+            });
+            
+            // Highlight the chosen action
+            if (mode === 'move') {
+                document.getElementById('tool-move').classList.add('selected');
+            } else if (mode === 'place') {
+                document.getElementById('tool-place-' + item).classList.add('selected');
+            }
+        }
+
+        // Called when you click on a Player Skin Tool
+        function setPlayerSkin(skinKey) {
+            currentPlayerSkin = skinKey;
+            
+            // Remove 'selected' class from all skin tools
+            document.querySelectorAll('.tool').forEach(el => {
+                if (el.id.startsWith('tool-skin-')) {
+                    el.classList.remove('selected');
+                }
+            });
+            
+            // Highlight the chosen skin
+            document.getElementById('tool-skin-' + skinKey).classList.add('selected');
+            
+            // If they are moving, reset the temporary happy override
+            player.isHappy = false; 
+        }
+
+        // Setup the default skin visual state on load
+        setPlayerSkin('player');
+
+        function movePlayer(nextX, nextY) {
+            if (nextX >= 0 && nextX < GRID_WIDTH && nextY >= 0 && nextY < GRID_HEIGHT) {
+                if (mapData[nextY][nextX] !== 1) {
+                    player.gridX = nextX;
+                    player.gridY = nextY;
+                    player.isHappy = false; // Turn normal when they walk
+                    checkItemPickup();
+                }
+            }
+        }
+
+        canvas.addEventListener('pointerdown', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+
+            const clickX = (e.clientX - rect.left) * scaleX;
+            const clickY = (e.clientY - rect.top) * scaleY;
+
+            const targetGridX = Math.floor(clickX / TILE_SIZE);
+            const targetGridY = Math.floor(clickY / TILE_SIZE);
+
+            // Did the user tap to PLACE an item?
+            if (currentMode === 'place' && itemToPlace) {
+                if (targetGridX >= 0 && targetGridX < GRID_WIDTH && targetGridY >= 0 && targetGridY < GRID_HEIGHT) {
+                    // Make sure it's not water
+                    if (mapData[targetGridY][targetGridX] !== 1) {
+                        items.push({ gridX: targetGridX, gridY: targetGridY, type: itemToPlace });
+                    }
+                }
+            } 
+            // Or did the user tap to MOVE?
+            else {
+                let nextX = player.gridX;
+                let nextY = player.gridY;
+
+                const dx = targetGridX - player.gridX;
+                const dy = targetGridY - player.gridY;
+
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    if (dx > 0) nextX++;
+                    else if (dx < 0) nextX--;
+                } else if (Math.abs(dy) > Math.abs(dx)) {
+                    if (dy > 0) nextY++;
+                    else if (dy < 0) nextY--;
+                } else {
+                    if (dx !== 0) {
+                        if (dx > 0) nextX++;
+                        else if (dx < 0) nextX--;
+                    } else if (dy !== 0) {
+                        if (dy > 0) nextY++;
+                        else if (dy < 0) nextY--;
+                    }
+                }
+
+                if (nextX !== player.gridX || nextY !== player.gridY) {
+                    movePlayer(nextX, nextY);
+                }
+            }
+
+            e.preventDefault();
+        });
+
         window.addEventListener('keydown', (e) => {
-            // Figure out where the player *wants* to go
             let nextX = player.gridX;
             let nextY = player.gridY;
 
@@ -198,38 +392,21 @@
                 nextX++;
             }
 
-            // 1. Boundary Check: Don't walk off the edge of the map
-            if (nextX >= 0 && nextX < GRID_WIDTH && nextY >= 0 && nextY < GRID_HEIGHT) {
-                
-                // 2. Collision Check: Ensure the target tile isn't water (1)
-                if (mapData[nextY][nextX] !== 1) {
-                    // It's safe to move! Update player position.
-                    player.gridX = nextX;
-                    player.gridY = nextY;
-                    
-                    // Revert to normal image when moving
-                    player.isHappy = false;
-                    
-                    // See if we stepped on anything interesting
-                    checkItemPickup();
-                }
+            if (nextX !== player.gridX || nextY !== player.gridY) {
+                movePlayer(nextX, nextY);
             }
         });
 
         function checkItemPickup() {
-            // We loop backwards. Why? Because if we remove an item from a list
-            // while going forwards, it messes up the order for the remaining items.
             for (let i = items.length - 1; i >= 0; i--) {
                 const item = items[i];
-                
-                // Did the player step on this item?
                 if (item.gridX === player.gridX && item.gridY === player.gridY) {
                     if (item.type === 'apple') {
                         player.isHappy = true;
                     }
-                    items.splice(i, 1);     // Remove item from the map array
-                    inventory++;            // Increase our score/inventory
-                    inventoryDisplay.innerText = inventory; // Update the HTML text
+                    items.splice(i, 1);
+                    inventory++;
+                    inventoryDisplay.innerText = inventory;
                 }
             }
         }
@@ -238,35 +415,29 @@
         // 5. RENDERING LOGIC (DRAWING TO SCREEN)
         // ==========================================
         
-        // Helper function to draw either an image or a shape
         function drawAsset(assetKey, xPixel, yPixel, sizeMultiplier = 1) {
             const asset = assets[assetKey];
-            if (!asset) return; // Failsafe
+            if (!asset) return;
 
             const width = TILE_SIZE * sizeMultiplier;
             const height = TILE_SIZE * sizeMultiplier;
             
-            // To keep larger things centered on the tile, shift them left and up
             const offsetX = xPixel - (width - TILE_SIZE) / 2;
             const offsetY = yPixel - (height - TILE_SIZE) / 2;
 
             if (asset.loaded) {
-                // Yay! We have an image. Draw it.
                 ctx.drawImage(asset.img, offsetX, offsetY, width, height);
             } else {
-                // Uh oh, no image. Draw the colorful fallback shape.
                 ctx.fillStyle = asset.fallbackColor;
                 
                 if (asset.type === 'rect') {
-                    // Draw a square that fills the tile
                     ctx.fillRect(offsetX, offsetY, width, height);
                 } else if (asset.type === 'circle') {
-                    // Draw a circle in the middle of the tile
                     ctx.beginPath();
                     ctx.arc(
-                        offsetX + width / 2, // X center
-                        offsetY + height / 2, // Y center
-                        width / 2.5,        // Radius (slightly smaller than tile)
+                        offsetX + width / 2,
+                        offsetY + height / 2,
+                        width / 2.5,
                         0, 
                         Math.PI * 2
                     );
@@ -277,15 +448,12 @@
         }
 
         function drawGame() {
-            // 1. Wipe the screen clean before drawing the new frame
             ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            // 2. Draw the Map (Grass and Water)
+            // 1. Draw Map
             for (let y = 0; y < GRID_HEIGHT; y++) {
                 for (let x = 0; x < GRID_WIDTH; x++) {
                     const tileType = mapData[y][x];
-                    
-                    // Convert grid coordinates (0, 1, 2) to pixel coordinates (0, 32, 64)
                     const pixelX = x * TILE_SIZE;
                     const pixelY = y * TILE_SIZE;
 
@@ -297,16 +465,19 @@
                 }
             }
 
-            // 3. Draw the Items (Apples, wood, etc.)
+            // 2. Draw Items
             for (const item of items) {
                 drawAsset(item.type, item.gridX * TILE_SIZE, item.gridY * TILE_SIZE);
             }
 
-            // 4. Draw the Player
-            const playerAsset = player.isHappy ? 'player_happy' : 'player';
-            drawAsset(playerAsset, player.gridX * TILE_SIZE, player.gridY * TILE_SIZE, 2); // Pass 2 for double size
+            // 3. Draw Player 
+            // We use the selected skin, but let eating an apple temporarily make them 'happy'
+            let activeSkin = currentPlayerSkin;
+            if (player.isHappy) {
+                activeSkin = 'player_happy';
+            }
+            drawAsset(activeSkin, player.gridX * TILE_SIZE, player.gridY * TILE_SIZE, 2);
 
-            // Tell the browser to run this function again right before the next screen repaint
             requestAnimationFrame(drawGame);
         }
 
@@ -314,11 +485,10 @@
         // 6. START THE GAME
         // ==========================================
         
-        // This kicks everything off!
         console.log("Preparing game...");
         loadAssets(() => {
             console.log("Assets checked. Starting game loop!");
-            drawGame(); // Start drawing the frames
+            drawGame();
         });
 
     </script>
